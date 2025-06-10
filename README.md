@@ -25,5 +25,5 @@ python -m src.create_db
 ## Run
 
 ```bash
-uv run src.main --host 0.0.0.0 --port 8001
+python -m src.main --host 0.0.0.0 --port 8001
 ```
