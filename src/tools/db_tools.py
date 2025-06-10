@@ -1,4 +1,6 @@
 import aiosqlite
+from mcp.shared.exceptions import McpError
+from mcp.types import INTERNAL_ERROR, INVALID_PARAMS, ErrorData
 
 from src.config import settings
 from src.tools import mcp_tool
@@ -22,6 +24,14 @@ async def list_db_tables(dummy_param: str) -> dict:
               and 'tables' (list[str]) containing the table names if successful.
     """
     try:
+        if not dummy_param or not isinstance(dummy_param, str):
+            raise McpError(
+                ErrorData(
+                    code=INVALID_PARAMS,
+                    message="dummy_param must be a non-empty string",
+                )
+            )
+
         conn = await get_db_connection()
         cursor = await conn.cursor()
         await cursor.execute("SELECT name FROM sqlite_master WHERE type='table';")
@@ -34,28 +44,74 @@ async def list_db_tables(dummy_param: str) -> dict:
             "tables": tables,
         }
     except aiosqlite.Error as e:
-        return {"success": False, "message": f"Error listing tables: {e}", "tables": []}
-    except Exception as e:  # Catch any other unexpected errors
-        return {
-            "success": False,
-            "message": f"An unexpected error occurred while listing tables: {e}",
-            "tables": [],
-        }
+        raise McpError(
+            ErrorData(
+                code=INTERNAL_ERROR,
+                message=f"Database error while listing tables: {str(e)}",
+            )
+        ) from e
+    except McpError:
+        raise  # Re-raise MCP errors as-is
+    except Exception as e:
+        raise McpError(
+            ErrorData(
+                code=INTERNAL_ERROR,
+                message=f"An unexpected error occurred while listing tables: {str(e)}",
+            )
+        ) from e
 
 
 @mcp_tool
 async def get_table_schema(table_name: str) -> dict:
-    """Gets the schema (column names and types) of a specific table."""
-    conn = await get_db_connection()
-    cursor = await conn.cursor()
-    await cursor.execute(f"PRAGMA table_info('{table_name}');")  # Use PRAGMA for schema
-    schema_info = await cursor.fetchall()
-    await conn.close()
-    if not schema_info:
-        raise ValueError(f"Table '{table_name}' not found or no schema information.")
+    """Gets the schema (column names and types) of a specific table.
 
-    columns = [{"name": row["name"], "type": row["type"]} for row in schema_info]
-    return {"table_name": table_name, "columns": columns}
+    Args:
+        table_name: The name of the table to get schema for
+
+    Returns:
+        dict: A dictionary containing table name and column information
+    """
+    try:
+        if not table_name or not isinstance(table_name, str):
+            raise McpError(
+                ErrorData(
+                    code=INVALID_PARAMS, message="table_name must be a non-empty string"
+                )
+            )
+
+        conn = await get_db_connection()
+        cursor = await conn.cursor()
+        await cursor.execute(f"PRAGMA table_info('{table_name}');")
+        schema_info = await cursor.fetchall()
+        await conn.close()
+
+        if not schema_info:
+            raise McpError(
+                ErrorData(
+                    code=INVALID_PARAMS,
+                    message=f"Table '{table_name}' not found or no schema information available",
+                )
+            )
+
+        columns = [{"name": row["name"], "type": row["type"]} for row in schema_info]
+        return {"table_name": table_name, "columns": columns}
+
+    except aiosqlite.Error as e:
+        raise McpError(
+            ErrorData(
+                code=INTERNAL_ERROR,
+                message=f"Database error while getting schema for table '{table_name}': {str(e)}",
+            )
+        ) from e
+    except McpError:
+        raise  # Re-raise MCP errors as-is
+    except Exception as e:
+        raise McpError(
+            ErrorData(
+                code=INTERNAL_ERROR,
+                message=f"An unexpected error occurred while getting table schema: {str(e)}",
+            )
+        ) from e
 
 
 @mcp_tool
@@ -64,24 +120,53 @@ async def query_db_table(table_name: str, columns: str, condition: str) -> list[
 
     Args:
         table_name: The name of the table to query.
-        columns: Comma-separated list of columns to retrieve (e.g., "id, name"). Defaults to "*".
-        condition: Optional SQL WHERE clause condition (e.g., "id = 1" or "completed = 0").
+        columns: Comma-separated list of columns to retrieve (e.g., "id, name"). Use "*" for all columns.
+        condition: Optional SQL WHERE clause condition (e.g., "id = 1" or "completed = 0"). Use empty string for no condition.
     Returns:
         A list of dictionaries, where each dictionary represents a row.
     """
-    conn = await get_db_connection()
-    cursor = await conn.cursor()
-    query = f"SELECT {columns} FROM {table_name}"
-    if condition:
-        query += f" WHERE {condition}"
-    query += ";"
-
     try:
+        if not table_name or not isinstance(table_name, str):
+            raise McpError(
+                ErrorData(
+                    code=INVALID_PARAMS, message="table_name must be a non-empty string"
+                )
+            )
+
+        if not columns or not isinstance(columns, str):
+            raise McpError(
+                ErrorData(
+                    code=INVALID_PARAMS,
+                    message="columns must be a non-empty string (use '*' for all columns)",
+                )
+            )
+
+        conn = await get_db_connection()
+        cursor = await conn.cursor()
+        query = f"SELECT {columns} FROM {table_name}"
+        if condition and condition.strip():
+            query += f" WHERE {condition}"
+        query += ";"
+
         await cursor.execute(query)
         rows = await cursor.fetchall()
         results = [dict(row) for row in rows]
-    except aiosqlite.Error as e:
         await conn.close()
-        raise ValueError(f"Error querying table '{table_name}': {e}")
-    await conn.close()
-    return results
+        return results
+
+    except aiosqlite.Error as e:
+        raise McpError(
+            ErrorData(
+                code=INTERNAL_ERROR,
+                message=f"Database error while querying table '{table_name}': {str(e)}",
+            )
+        ) from e
+    except McpError:
+        raise  # Re-raise MCP errors as-is
+    except Exception as e:
+        raise McpError(
+            ErrorData(
+                code=INTERNAL_ERROR,
+                message=f"An unexpected error occurred while querying table: {str(e)}",
+            )
+        ) from e

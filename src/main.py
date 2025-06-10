@@ -1,73 +1,101 @@
 import argparse
 
+import uvicorn
 from mcp.server.fastmcp import FastMCP
+from starlette.applications import Starlette
+from starlette.requests import Request
+from starlette.responses import JSONResponse
+from starlette.routing import Mount, Route
 
+from src.config import settings
 from src.logger import logger
 from src.tools import discover_tools
 
 
-def run_streaming_server(args):
+def create_mcp_server() -> FastMCP:
     """
-    Initialize and run the streaming MCP server with discovered tools.
+    Create and configure the FastMCP server with discovered tools.
 
-    Args:
-        args (argparse.Namespace): Command line arguments containing:
-            - transport: Transport protocol to use (default: 'streamable-http')
-            - host: Server host address (default: '0.0.0.0')
-            - port: Server port number (default: 8001)
+    Returns:
+        FastMCP: Configured FastMCP server instance
     """
-    # Auto-discover streaming tools from the tools folder
-    logger.info("🔍 Discovering streaming MCP tools...")
-    discovered_tools = discover_tools()
-
-    # Initialize FastMCP server with streaming configuration
-    mcp = FastMCP(
-        name="streaming-mcp-server",
-        version="1.0.0",
-        description="A stateless streaming MCP server for real-time data processing",
-        host=args.host,
-        port=args.port,
-        stateless_http=True,  # Enable stateless mode
+    # Auto-discover tools from the tools folder
+    logger.info("🔍 Discovering MCP tools...")
+    tools_list = discover_tools()
+    logger.info(
+        f"Discovered {len(tools_list)} tools: {[tool['name'] for tool in tools_list]}"
     )
 
-    # Register all discovered tools with the server
-    logger.info("📝 Registering streaming tools with FastMCP...")
-    for tool_info in discovered_tools:
+    # Create FastMCP server
+    mcp = FastMCP("sqlite-db-mcp-server")
+
+    # Register discovered tools with the server
+    for tool_info in tools_list:
+        tool_name = tool_info["name"]
+        tool_function = tool_info["function"]
+        tool_description = tool_info["description"]
+
+        # Add tool to FastMCP server directly using the function
         mcp.add_tool(
-            fn=tool_info["function"],  # The actual tool function
-            name=tool_info["name"],  # Tool identifier
-            description=tool_info["description"],  # Tool documentation
+            fn=tool_function,
+            name=tool_name,
+            description=tool_description or f"Execute {tool_name} tool",
+        )
+        logger.info(f"✅ Registered tool: {tool_name}")
+
+    return mcp
+
+
+def create_app() -> Starlette:
+    """Create the Starlette application with FastMCP integration."""
+    mcp = create_mcp_server()
+
+    async def handle_root(request: Request):
+        """Simple health check endpoint."""
+        return JSONResponse(
+            {"status": "ok", "message": "SQLite DB MCP Server is running"}
         )
 
-        logger.info(f"Registered tool: {tool_info['name']}")
+    # Create Starlette application with FastMCP mounted at /mcp
+    app = Starlette(
+        routes=[
+            Route("/", endpoint=handle_root, methods=["GET"]),
+            Mount("/mcp", app=mcp),  # Mount FastMCP at /mcp path
+        ],
+    )
 
-    # Start the server with the specified transport protocol
-    logger.info(f"🚀 Starting streaming server with {len(discovered_tools)} tools")
-    logger.info(f"📡 Transport: {args.transport}")
-    logger.info(f"🌐 URL: http://{args.host}:{args.port}/mcp")
+    logger.info("🌟 Starlette application created with FastMCP mounted at /mcp")
+    return app
 
-    mcp.run(transport=args.transport)
+
+def run_server(args):
+    """Run the MCP server using uvicorn with Starlette."""
+    logger.info("🚀 Starting SQLite DB MCP Server...")
+    logger.info(f"🌐 Server will be available at: http://{args.host}:{args.port}")
+    logger.info(f"📡 MCP endpoint: http://{args.host}:{args.port}/mcp")
+    logger.info(f"🏥 Health check: http://{args.host}:{args.port}/")
+
+    app = create_app()
+    uvicorn.run(
+        app,
+        host=args.host,
+        port=args.port,
+        log_level=settings.LOG_LEVEL.lower(),
+    )
 
 
 if __name__ == "__main__":
-    # Configure command line argument parser
-    parser = argparse.ArgumentParser(
-        description="Run the streaming MCP server with configurable options"
-    )
-    parser.add_argument(
-        "--transport",
-        type=str,
-        default="streamable-http",
-        help="Transport protocol to use (default: streamable-http)",
-    )
-    parser.add_argument(
-        "--host",
-        type=str,
-        default="127.0.0.1",
-        help="Server host address (default: 127.0.0.1)",
-    )
-    parser.add_argument(
-        "--port", type=int, default=8001, help="Server port number (default: 8001)"
-    )
+    parser = argparse.ArgumentParser(description="Run the SQLite DB MCP server")
+    parser.add_argument("--host", type=str, default="127.0.0.1", help="Server host")
+    parser.add_argument("--port", type=int, default=8001, help="Server port")
+
     args = parser.parse_args()
-    run_streaming_server(args)
+
+    try:
+        run_server(args)
+    except KeyboardInterrupt:
+        logger.info("\n⏹️  MCP Server stopped by user.")
+    except Exception as e:
+        logger.critical(f"💥 Server error: {e}", exc_info=True)
+    finally:
+        logger.info("�� Server exiting.")
