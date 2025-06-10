@@ -1,5 +1,6 @@
 import importlib
 import os
+import sys
 from typing import Any, Callable, Dict, List
 
 from src.logger import logger
@@ -26,7 +27,6 @@ def mcp_tool(func: Callable = None):
     def decorator(f: Callable) -> Callable:
         # Extract function metadata
         tool_name = f.__name__
-
         tool_description = (f.__doc__ or "").strip()
 
         # Register the tool
@@ -39,6 +39,7 @@ def mcp_tool(func: Callable = None):
             }
         )
 
+        logger.debug(f"🔧 Registered tool: {tool_name}")
         # Return the original function unchanged
         return f
 
@@ -54,26 +55,29 @@ def discover_tools() -> List[Dict[str, Any]]:
     Auto-discover all tools with @mcp_tool decorator from the tools folder.
 
     Returns:
-        Dictionary of tool name to FunctionTool mappings
+        List of tool dictionaries with function metadata
     """
-    # Clear existing tools to avoid duplicates on reimport
     global MCP_TOOLS
-    MCP_TOOLS.clear()
 
-    # Get the directory containing this __init__.py file
-    tools_dir = os.path.dirname(__file__)
+    # Only clear and reimport if we haven't found tools yet
+    if not MCP_TOOLS:
+        # Get the directory containing this __init__.py file
+        tools_dir = os.path.dirname(__file__)
 
-    # Find all Python files in the tools directory (excluding __init__.py)
-    for filename in os.listdir(tools_dir):
-        if filename.endswith(".py") and filename != "__init__.py":
-            module_name = f"src.tools.{filename[:-3]}"
+        # Find all Python files in the tools directory (excluding __init__.py)
+        for filename in os.listdir(tools_dir):
+            if filename.endswith(".py") and filename != "__init__.py":
+                module_name = f"src.tools.{filename[:-3]}"
 
-            try:
-                # Import the module to trigger decorator execution
-                importlib.import_module(module_name)
-                logger.info(f"✓ Discovered tools from {module_name}")
-            except Exception as e:
-                logger.error(f"✗ Failed to import {module_name}: {e}")
+                try:
+                    # Force reload the module to trigger decorator execution
+                    if module_name in sys.modules:
+                        importlib.reload(sys.modules[module_name])
+                    else:
+                        importlib.import_module(module_name)
+                    logger.info(f"✓ Discovered tools from {module_name}")
+                except Exception as e:
+                    logger.error(f"✗ Failed to import {module_name}: {e}")
 
-    logger.info(f"Found {len(MCP_TOOLS)} tools")
+    logger.info(f"Found {len(MCP_TOOLS)} tools: {[tool['name'] for tool in MCP_TOOLS]}")
     return MCP_TOOLS.copy()
