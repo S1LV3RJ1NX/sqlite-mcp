@@ -1,9 +1,8 @@
+# https://cloud.google.com/blog/topics/developers-practitioners/use-google-adk-and-mcp-with-an-external-server
 import argparse
 import contextlib
-import logging
 from collections.abc import AsyncIterator
 
-import anyio
 import mcp.types as types
 import uvicorn
 from mcp.server.lowlevel import Server
