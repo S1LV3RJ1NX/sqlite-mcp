@@ -70,9 +70,9 @@ idna==3.10 \
     # via
     #   anyio
     #   httpx
-mcp==1.9.3 \
-    --hash=sha256:587ba38448e81885e5d1b84055cfcc0ca56d35cd0c58f50941cab01109405388 \
-    --hash=sha256:69b0136d1ac9927402ed4cf221d4b8ff875e7132b0b06edd446448766f34f9b9
+mcp==1.23.0 \
+    --hash=sha256:5a645cf111ed329f4619f2629a3f15d9aabd7adc2ea09d600d31467b51ecb64f \
+    --hash=sha256:84e0c29316d0a8cf0affd196fd000487ac512aa3f771b63b2ea864e22961772b
     # via adk-mcp
 nodeenv==1.9.1 \
     --hash=sha256:6ec12890a2dab7946721edbfbcd91f3319c6ccc9aec47be7c7e6b7011ee6645f \
